@@ -5,6 +5,9 @@ backend/config.yaml
 __pycache__/
 *.pyc
 backend/venv/
+.venv313/
+.venv*/
+.pytest_cache/
 
 # Database
 *.db
@@ -17,9 +20,56 @@ frontend/dist/
 *.log
 nohup.out
 
+# Generated reports and local artifacts
+reports/
+!reports/
+reports/*
+!reports/dataset_survey_and_evaluation.md
+!reports/external_can_eval_iter2_diff.md
+!reports/external_can_eval_current_run.json
+!reports/external_can_eval_iter2.json
+compare_prev_logic.json
+
 # OS
 .DS_Store
 
 # OMC
 .omc/
 opencode.json
+.codex/
+
+# Datasets (large binary files)
+datasets/
+
+# Editor / IDE
+.idea/
+.vscode/
+
+# Frontend local cache
+frontend/.vite/
+
+# Android / Gradle local artifacts
+.gradle/
+.gradle-user-home/
+**/.gradle/
+**/.gradle-user-home/
+**/.kotlin/
+**/build/
+*.apk
+*.aab
+*.jks
+local.properties
+
+# Bundled Android tool archives / local SDK helpers
+Another Android Gateway Guard/tools/
+Another Android Gateway Guard/tools/*.zip
+Another Android Gateway Guard/android-app/local.properties
+Another Android Gateway Guard/android-app/keystore/
+
+# Local media / design assets not required for runtime
+assets/
+asset/
+images/
+image/
+img/
+素材/

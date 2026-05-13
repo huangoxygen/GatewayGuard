@@ -1,71 +1,138 @@
 <template>
-  <div style="height: calc(100vh - 140px); display: flex; flex-direction: column">
-    <el-card style="flex: 1; display: flex; flex-direction: column; overflow: hidden">
-      <template #header>
-        <div style="display: flex; justify-content: space-between; align-items: center">
-          <span>AI 安全分析助手</span>
-          <el-tag type="info" size="small">会话: {{ sessionId }}</el-tag>
-        </div>
-      </template>
+  <div class="chat-layout">
+    <section v-if="isImmersive" class="section-block">
+      <el-row :gutter="18">
+        <el-col v-for="item in overviewCards" :key="item.label" :xs="24" :sm="12" :xl="6">
+          <el-card class="portal-card metric-card" shadow="never">
+            <div class="metric-card__label">{{ item.label }}</div>
+            <div class="metric-card__value">{{ item.value }}</div>
+            <div class="metric-card__meta">{{ item.meta }}</div>
+          </el-card>
+        </el-col>
+      </el-row>
+    </section>
 
-      <!-- 消息列表 -->
-      <div ref="msgBox" style="flex: 1; overflow-y: auto; padding: 10px 0">
+    <section class="panel-card chat-panel">
+      <div ref="msgBox" class="message-list">
+        <div v-if="!messages.length" class="chat-empty">
+          <div>
+            <div class="chat-empty__title">从一个具体问题开始</div>
+            <div class="chat-empty__desc">
+              例如：请结合当前异常事件，给出优先排查顺序和可能的攻击意图。
+            </div>
+          </div>
+        </div>
+
         <div
           v-for="(msg, i) in messages"
           :key="i"
-          :style="{
-            display: 'flex',
-            justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
-            marginBottom: '12px',
-          }"
+          class="message-row"
+          :class="{ 'message-row--user': msg.role === 'user' }"
         >
-          <div
-            :style="{
-              maxWidth: '70%',
-              padding: '10px 14px',
-              borderRadius: '8px',
-              background: msg.role === 'user' ? '#409eff' : '#f4f4f5',
-              color: msg.role === 'user' ? '#fff' : '#333',
-              fontSize: '14px',
-              lineHeight: '1.6',
-              whiteSpace: 'pre-wrap',
-            }"
-          >
-            {{ msg.content }}
+          <div class="message-bubble">
+            <div class="message-bubble__role">
+              {{ msg.role === 'user' ? '分析员' : 'AI 助手' }}
+            </div>
+            <div class="message-bubble__text">{{ msg.content }}</div>
           </div>
         </div>
-        <div v-if="loading" style="text-align: center; padding: 12px">
+
+        <div v-if="loading" class="chat-loading">
           <el-icon class="is-loading"><Loading /></el-icon>
-          <span style="margin-left: 8px; color: #999">AI 正在分析...</span>
+          <span>AI 正在分析...</span>
         </div>
       </div>
 
-      <!-- 输入区 -->
-      <div style="display: flex; gap: 10px; padding-top: 12px; border-top: 1px solid #eee">
+      <div class="composer">
         <el-input
           v-model="input"
-          placeholder="输入安全分析问题，如：最近有哪些异常事件？"
-          @keyup.enter="sendMessage"
+          type="textarea"
+          :rows="5"
+          resize="none"
+          placeholder="例如：请根据最近异常事件判断后端是否稳定，并给出下一步排查建议。"
+          @keydown.enter.exact.prevent="sendMessage"
           :disabled="loading"
         />
-        <el-button type="primary" @click="sendMessage" :loading="loading">
-          发送
-        </el-button>
+        <div class="composer-actions">
+          <span>Enter 发送，Shift + Enter 换行</span>
+          <el-button type="primary" @click="sendMessage" :loading="loading">
+            发送消息
+          </el-button>
+        </div>
       </div>
-    </el-card>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, nextTick } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { Loading } from '@element-plus/icons-vue'
-import { llmApi } from '../api/index.js'
+import { anomalyApi, llmApi, trafficApi } from '../api/index.js'
 
+const route = useRoute()
 const input = ref('')
 const messages = ref([])
 const loading = ref(false)
 const msgBox = ref(null)
 const sessionId = ref(Math.random().toString(36).slice(2, 10))
+const stats = ref({
+  totalPackets: 0,
+  alertCount: 0,
+})
+const clockLabel = ref('--:--')
+let statsTimer = null
+let clockTimer = null
+
+const isImmersive = computed(() => route.meta.shell === 'immersive')
+const overviewCards = computed(() => ([
+  {
+    label: '总报文数',
+    value: stats.value.totalPackets,
+    meta: '当前平台已接入并累计记录的流量规模',
+  },
+  {
+    label: '异常事件',
+    value: stats.value.alertCount,
+    meta: '最近事件流中已识别的异常告警总量',
+  },
+  {
+    label: '当前模块',
+    value: 'LLM',
+    meta: '当前所在工作区与分析上下文标识',
+  },
+  {
+    label: '本地时间',
+    value: clockLabel.value,
+    meta: '用于对齐事件时间线与实时研判节奏',
+  },
+]))
+
+function applyPrompt(text) {
+  input.value = text
+}
+
+function updateClock() {
+  const now = new Date()
+  const hh = String(now.getHours()).padStart(2, '0')
+  const mm = String(now.getMinutes()).padStart(2, '0')
+  clockLabel.value = `${hh}:${mm}`
+}
+
+async function refreshOverview() {
+  try {
+    const [statsRes, anomalyRes] = await Promise.all([
+      trafficApi.getStats(),
+      anomalyApi.getEvents({ limit: 20 }),
+    ])
+    stats.value = {
+      totalPackets: statsRes?.data?.total_packets || 0,
+      alertCount: anomalyRes?.data?.total || 0,
+    }
+  } catch {
+    // Keep assistant shell usable even if overview requests fail.
+  }
+}
 
 async function sendMessage() {
   const text = input.value.trim()
@@ -82,7 +149,7 @@ async function sendMessage() {
       role: 'assistant',
       content: res.data.response,
     })
-  } catch (e) {
+  } catch {
     messages.value.push({
       role: 'assistant',
       content: 'LLM 调用失败，请检查后端配置。',
@@ -99,4 +166,146 @@ async function scrollBottom() {
     msgBox.value.scrollTop = msgBox.value.scrollHeight
   }
 }
+
+onMounted(async () => {
+  updateClock()
+  if (isImmersive.value) {
+    await refreshOverview()
+    statsTimer = setInterval(refreshOverview, 1000 * 20)
+    clockTimer = setInterval(updateClock, 1000 * 30)
+  }
+})
+
+onUnmounted(() => {
+  if (statsTimer) clearInterval(statsTimer)
+  if (clockTimer) clearInterval(clockTimer)
+})
 </script>
+
+<style scoped>
+.chat-layout {
+  display: block;
+  min-height: calc(100vh - 220px);
+}
+
+.chat-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: calc(100vh - 220px);
+}
+
+.chat-panel :deep(.el-card__body) {
+  display: contents;
+}
+
+.message-list {
+  min-height: 0;
+  overflow: auto;
+  padding: 22px 22px 8px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+.chat-empty {
+  display: grid;
+  place-items: center;
+  min-height: 300px;
+  border: 1px dashed var(--gg-line-strong);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #f9fbff, #f3f7fc);
+  text-align: center;
+}
+
+.chat-empty__title {
+  color: var(--gg-text-strong);
+  font-size: 22px;
+  font-family: var(--gg-font-display);
+}
+
+.chat-empty__desc {
+  margin-top: 10px;
+  max-width: 420px;
+  color: var(--gg-text-soft);
+  line-height: 1.7;
+}
+
+.message-row {
+  display: flex;
+}
+
+.message-row--user {
+  justify-content: flex-end;
+}
+
+.message-bubble {
+  max-width: min(760px, 84%);
+  padding: 16px 18px;
+  border-radius: 20px;
+  border: 1px solid var(--gg-line);
+  background: #fff;
+}
+
+.message-row--user .message-bubble {
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(180deg, var(--gg-primary), var(--gg-primary-2));
+}
+
+.message-bubble__role {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gg-text-soft);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.message-row--user .message-bubble__role {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.message-bubble__text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.75;
+}
+
+.chat-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--gg-text-soft);
+}
+
+.composer {
+  display: grid;
+  gap: 12px;
+  padding: 18px 22px 22px;
+  border-top: 1px solid var(--gg-line);
+  background: #fff;
+  border-radius: 0 0 22px 22px;
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--gg-text-soft);
+  font-size: 12px;
+}
+
+@media (max-width: 1080px) {
+  .chat-layout {
+    min-height: auto;
+  }
+
+  .chat-panel,
+  .message-bubble {
+    min-height: auto;
+    max-width: 100%;
+  }
+}
+</style>

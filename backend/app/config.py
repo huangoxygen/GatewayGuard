@@ -8,6 +8,7 @@ import yaml
 
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.yaml"
+CONFIG_DIR = CONFIG_PATH.parent
 
 
 @dataclass
@@ -30,14 +31,20 @@ class DetectorConfig:
     iforest_contamination: float = 0.05
     anomaly_window_size: int = 100
     unknown_id_policy: str = "strict_profile"
-    enable_iforest_aux: bool = False
+    enable_iforest_aux: bool = True
     enable_event_aggregation: bool = True
     enable_payload_profile: bool = True
+    enable_replay_detector: bool = True
+    enable_rpm_detector: bool = True
+    enable_gear_detector: bool = True
     event_window_ms: float = 1000.0
+    alert_cooldown_ms: float = 1000.0
     min_train_packets: int = 10
     burst_z_threshold: float = 4.0
     gap_z_threshold: float = 3.0
     temporal_window_size: int = 8
+    rpm_can_id: str = "auto"
+    gear_can_id: str = "auto"
     vehicle_profile: str = "default"
     profile_dir: str = "./profiles"
 
@@ -114,6 +121,22 @@ def _apply_section(target, section: dict) -> None:
             setattr(target, key, value)
 
 
+def _resolve_sqlite_url(db_url: str) -> str:
+    """将相对 SQLite URL 解析到 config.yaml 所在目录，避免启动目录影响数据库文件位置。"""
+    prefixes = ("sqlite+aiosqlite:///", "sqlite:///")
+    for prefix in prefixes:
+        if not db_url.startswith(prefix):
+            continue
+
+        path_part = db_url[len(prefix):]
+        if path_part.startswith("/"):
+            return db_url
+
+        resolved = (CONFIG_DIR / path_part).resolve()
+        return f"{prefix}{resolved}"
+    return db_url
+
+
 def load_config() -> AppConfig:
     data = _load_yaml()
     config = AppConfig()
@@ -141,6 +164,8 @@ def load_config() -> AppConfig:
         config.llm.provider = env_provider
     if env_ollama := os.getenv("OLLAMA_URL"):
         config.llm.ollama_base_url = env_ollama
+
+    config.db_url = _resolve_sqlite_url(config.db_url)
 
     return config
 
