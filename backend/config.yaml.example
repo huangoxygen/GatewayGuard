@@ -6,6 +6,7 @@ app:
   host: "0.0.0.0"
   port: 8000
   debug: true
+  # 相对 SQLite 路径会按 backend/config.yaml 所在目录解析
   db_url: "sqlite+aiosqlite:///./gateway_guard.db"
   cors_origins:
     - "http://localhost:5173"
@@ -26,3 +27,20 @@ detector:
   frequency_threshold: 3.0    # 频率异常倍数阈值
   iforest_contamination: 0.05
   anomaly_window_size: 100    # 滑动窗口大小
+  unknown_id_policy: "strict_profile"
+  enable_iforest_aux: true
+  enable_event_aggregation: true
+  enable_payload_profile: true
+  enable_replay_detector: true
+  enable_rpm_detector: true
+  enable_gear_detector: true
+  event_window_ms: 1000.0
+  alert_cooldown_ms: 1000.0   # 同类同ID告警冷却窗口，降低告警风暴
+  min_train_packets: 10
+  burst_z_threshold: 4.0
+  gap_z_threshold: 3.0
+  temporal_window_size: 8
+  rpm_can_id: "auto"         # "auto" or explicit CAN ID like "0x316"
+  gear_can_id: "auto"        # "auto" or explicit CAN ID like "0x43F"
+  vehicle_profile: "default"
+  profile_dir: "./profiles"

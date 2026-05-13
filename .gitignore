@@ -5,6 +5,9 @@ backend/config.yaml
 __pycache__/
 *.pyc
 backend/venv/
+.venv313/
+.venv*/
+.pytest_cache/
 
 # Database
 *.db
@@ -17,9 +20,22 @@ frontend/dist/
 *.log
 nohup.out
 
+# Generated reports and local artifacts
+reports/
+!reports/
+reports/*
+!reports/dataset_survey_and_evaluation.md
+!reports/external_can_eval_iter2_diff.md
+!reports/external_can_eval_current_run.json
+!reports/external_can_eval_iter2.json
+compare_prev_logic.json
+
 # OS
 .DS_Store
 
 # OMC
 .omc/
 opencode.json
+
+# Datasets (large binary files)
+datasets/
